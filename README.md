@@ -82,5 +82,6 @@ MIT), so the module has no vuka dependency.
 
 `graph.Config` holds `Guards`, `Debug`, `Introspection` (on with Debug)
 and `Limits`. `graph.Build(cfg, fields...)` gives the `*graphql.Server`
-without an app, for tests. `graph.QueryDef(def)` adds a hand-written
+without an app, for tests. `Field.Def()` gives a field as a `*graphql.FieldDef`, for a schema built by
+hand; `graph.QueryDef(def)` adds a hand-written
 `*graphql.FieldDef` with the same checks.

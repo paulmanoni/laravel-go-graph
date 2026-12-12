@@ -268,3 +268,13 @@ func BenchmarkList(b *testing.B) {
 		server.Execute(b.Context(), req)
 	}
 }
+
+func TestDef(t *testing.T) {
+	def := Query("hello", func(context.Context, struct{ Name string }) (string, error) { return "hi", nil }).MustDef()
+	if def.Name != "hello" || len(def.Args) != 1 || def.Args[0].Name != "name" {
+		t.Fatalf("got %+v", def)
+	}
+	if _, err := Query("x", func(context.Context, struct{}) (string, error) { return "", nil }).Guard("g").Def(); err == nil {
+		t.Fatal("a named guard needs Build")
+	}
+}

@@ -100,6 +100,26 @@ func (f Field) Authorize(check Guard) Field {
 	return f
 }
 
+// Def is the field as the engine takes it, with its access checks, for a
+// schema built by hand. A field naming a Guard needs Build or Serve, where
+// the guards are registered.
+func (f Field) Def() (*graphql.FieldDef, error) {
+	def, err := f.def(nil)
+	if err != nil {
+		return nil, fmt.Errorf("graph: %s: %w", f.name, err)
+	}
+	return def, nil
+}
+
+// MustDef is Def that panics on a mistake in the field's declaration.
+func (f Field) MustDef() *graphql.FieldDef {
+	def, err := f.Def()
+	if err != nil {
+		panic(err)
+	}
+	return def
+}
+
 // def builds the field with its checks: feature, auth, can, named guards,
 // authorize, then the field's own Guard.
 func (f Field) def(guards map[string]Guard) (*graphql.FieldDef, error) {
