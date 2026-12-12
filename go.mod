@@ -2,17 +2,11 @@ module github.com/paulmanoni/laravel-go-graph
 
 go 1.27
 
-require (
-	github.com/vuka-lang/web/v2 v2.28.4
-	go.laravel.com v0.3.0
-)
+require go.laravel.com v0.3.0
 
 require (
-	github.com/a-h/templ v0.3.1020 // indirect
-	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/gabriel-vasile/mimetype v1.4.16 // indirect
 	github.com/gertd/go-pluralize v0.2.1 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
@@ -23,9 +17,6 @@ require (
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/redis/go-redis/v9 v9.23.0 // indirect
 	github.com/rs/cors v1.11.1 // indirect
-	github.com/vuka-lang/orm/v2 v2.18.0 // indirect
-	github.com/vuka-lang/ui/v2 v2.28.4 // indirect
-	github.com/vuka-lang/vuka/v2 v2.28.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect

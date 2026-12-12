@@ -10,7 +10,7 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/vuka-lang/web/v2/graphql"
+	"github.com/paulmanoni/laravel-go-graph/graphql"
 )
 
 func isModel[Result any]() bool {

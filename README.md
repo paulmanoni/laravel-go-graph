@@ -77,6 +77,9 @@ lowerCamel (`UserID` is `userID`). `graphql:"-"` or `json:"-"` leaves a
 field out. A struct named `FooResult` is the type `Foo`; two Go types with
 one GraphQL name in a schema is an error.
 
+The engine is the `graphql` subpackage (copied from vuka's web module,
+MIT), so the module has no vuka dependency.
+
 `graph.Config` holds `Guards`, `Debug`, `Introspection` (on with Debug)
 and `Limits`. `graph.Build(cfg, fields...)` gives the `*graphql.Server`
 without an app, for tests. `graph.QueryDef(def)` adds a hand-written

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vuka-lang/web/v2/graphql"
+	"github.com/paulmanoni/laravel-go-graph/graphql"
 	"go.laravel.com/feature"
 	"go.laravel.com/validation"
 )
