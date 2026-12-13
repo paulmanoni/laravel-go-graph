@@ -33,6 +33,26 @@ laravel.Run(laravel.Options{
 go get github.com/paulmanoni/laravel-go-graph
 ```
 
+## Generics and input objects
+
+Generic structs work as arguments and results. An instantiation is named
+after its type arguments, and a struct argument is an input object:
+
+```go
+type Page[T any] struct {
+	Meta          // embedded: total and page are promoted
+	Items []T
+}
+
+type ListArgs[T any] struct {
+	Paging              // limit, offset
+	Filter *Filter[T]   // input MemberFilterInput
+}
+
+graph.Query("members", func(ctx context.Context, args ListArgs[Member]) (Page[Member], error) { … })
+// members(limit: Int!, offset: Int, filter: MemberFilterInput): MemberPage
+```
+
 ## Access
 
 ```go
@@ -70,6 +90,9 @@ go run . graph:schema
 | non-pointer result field | `T!` |
 | pointer or slice | nullable |
 | `graphql:",required"` on an argument | `T!` |
+| struct in arguments | input object `FooInput` |
+| embedded struct (no name tag) | its fields promoted, as in Go |
+| `Page[User]`, `Pair[User, Role]` | `UserPage`, `UserRolePair` |
 | a model (has `TableName()`) | only `ID` and fields with a `graphql` tag |
 
 Names: the `graphql` tag, then the `json` tag, then the field in
