@@ -47,7 +47,7 @@ func requestLoader[K comparable, V any](ctx context.Context, name string, mk fun
 	if st == nil {
 		return mk()
 	}
-	l, _ := st.loader(loaderKey{reflect.TypeFor[*LoaderOf[K, V]](), name}, func() (any, error) { return mk(), nil })
+	l, _ := st.loader(loaderKey{t: reflect.TypeFor[*LoaderOf[K, V]](), name: name}, func() (any, error) { return mk(), nil })
 	return l.(*LoaderOf[K, V])
 }
 

@@ -44,7 +44,16 @@ func Build(cfg Config, fields ...Field) (*graphql.Server, error) {
 	query := &graphql.Object{Name: "Query"}
 	mutation := &graphql.Object{Name: "Mutation"}
 	seen := map[string]bool{}
+	var extensions []extension
 	for _, f := range fields {
+		if f.parent != nil {
+			def, err := f.def(cfg.Guards)
+			if err != nil {
+				return nil, fmt.Errorf("graph: graph.Extend(%q) on %s: %w", f.name, f.parent, err)
+			}
+			extensions = append(extensions, extension{f.parent, def})
+			continue
+		}
 		root := query
 		if f.mutation {
 			root = mutation
@@ -64,7 +73,14 @@ func Build(cfg Config, fields ...Field) (*graphql.Server, error) {
 		// A schema needs a query type with a field.
 		query.Fields = []*graphql.FieldDef{{Name: "_empty", Type: graphql.Boolean}}
 	}
-	if err := checkNames(append(slices.Clone(query.Fields), mutation.Fields...)); err != nil {
+	all := append(slices.Clone(query.Fields), mutation.Fields...)
+	for _, e := range extensions {
+		all = append(all, e.def)
+	}
+	if err := checkNames(all); err != nil {
+		return nil, fmt.Errorf("graph: %w", err)
+	}
+	if err := extend(query, mutation, extensions); err != nil {
 		return nil, fmt.Errorf("graph: %w", err)
 	}
 	schema := graphql.SchemaConfig{Query: query}

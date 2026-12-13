@@ -16,8 +16,11 @@ import (
 	"github.com/paulmanoni/laravel-go-graph/graphql"
 )
 
-func isModel[Result any]() bool {
-	t := reflect.TypeFor[Result]()
+func isModel[Result any]() bool { return isModelType(reflect.TypeFor[Result]()) }
+
+// isModelType is t, or the type it points to or lists, a model: a type
+// with TableName().
+func isModelType(t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice {
 		t = t.Elem()
 	}
@@ -26,6 +29,14 @@ func isModel[Result any]() bool {
 }
 
 func typedField[Args, Result any](name string, resolve func(context.Context, Args) (Result, error), model bool) (*graphql.FieldDef, error) {
+	if resolve == nil {
+		return nil, fmt.Errorf("the resolver is nil")
+	}
+	return typedFieldOn(name, func(ctx context.Context, _ any, args Args) (Result, error) { return resolve(ctx, args) }, model)
+}
+
+// typedFieldOn is typedField given the parent's value too (params.Source).
+func typedFieldOn[Args, Result any](name string, resolve func(context.Context, any, Args) (Result, error), model bool) (*graphql.FieldDef, error) {
 	argsType := reflect.TypeFor[Args]()
 	if !validName(name) {
 		return nil, fmt.Errorf("%q is not a valid GraphQL name", name)
@@ -51,23 +62,28 @@ func typedField[Args, Result any](name string, resolve func(context.Context, Arg
 	}
 	def.Resolve = func(ctx context.Context, params graphql.ResolveParams) (any, error) {
 		var values Args
-		if len(args) > 0 {
-			dst := reflect.ValueOf(&values).Elem()
-			for _, arg := range args {
-				if raw := params.Args[arg.def.Name]; raw != nil {
-					if err := arg.set(dst.FieldByIndex(arg.index), raw); err != nil {
-						return nil, NewError("BAD_USER_INPUT", fmt.Sprintf("%s %s", arg.def.Name, err))
-					}
-				}
-			}
+		if err := setArguments(args, reflect.ValueOf(&values).Elem(), params.Args); err != nil {
+			return nil, err
 		}
-		value, err := resolve(ctx, values)
+		value, err := resolve(ctx, params.Source, values)
 		if err != nil {
 			return nil, err
 		}
 		return result.value(reflect.ValueOf(value)), nil
 	}
 	return def, nil
+}
+
+// setArguments sets dst, an Args struct, from a field's coerced arguments.
+func setArguments(args []argument, dst reflect.Value, raw map[string]any) error {
+	for _, arg := range args {
+		if v := raw[arg.def.Name]; v != nil {
+			if err := arg.set(dst.FieldByIndex(arg.index), v); err != nil {
+				return NewError("BAD_USER_INPUT", fmt.Sprintf("%s %s", arg.def.Name, err))
+			}
+		}
+	}
+	return nil
 }
 
 var graphQLName = regexp.MustCompile(`^[_A-Za-z][_0-9A-Za-z]*$`)
@@ -614,6 +630,9 @@ func (b *resultBuilder) object(t reflect.Type) (*graphql.Object, error) {
 			Resolve: resolve,
 		})
 	}
+	if err := b.methodFields(t, object); err != nil {
+		return nil, err
+	}
 	if len(object.Fields) == 0 {
 		if b.model {
 			return nil, fmt.Errorf("model %s shows no fields: give ID or a field a graphql tag", name)
@@ -621,6 +640,83 @@ func (b *resultBuilder) object(t reflect.Type) (*graphql.Object, error) {
 		return nil, fmt.Errorf("%s has no exported fields", name)
 	}
 	return object, nil
+}
+
+var (
+	contextType = reflect.TypeFor[context.Context]()
+	errorType   = reflect.TypeFor[error]()
+)
+
+// methodFields adds t's resolver methods to object as fields: an exported
+// method shaped like a root resolver, func (T) Name(ctx) (R, error) or
+// func (T) Name(ctx, Args) (R, error), on T or *T, is the field name in
+// lowerCamel. Other methods are not fields, nor are a model's: a model
+// shows only its tagged fields.
+func (b *resultBuilder) methodFields(t reflect.Type, object *graphql.Object) error {
+	if b.model || isModelType(t) {
+		return nil
+	}
+	taken := map[string]bool{}
+	for _, f := range object.Fields {
+		taken[f.Name] = true
+	}
+	pt := reflect.PointerTo(t)
+	for i := range pt.NumMethod() {
+		m := pt.Method(i)
+		mt := m.Type // the receiver first
+		if mt.NumIn() < 2 || mt.NumIn() > 3 || mt.In(1) != contextType || mt.NumOut() != 2 || mt.Out(1) != errorType {
+			continue
+		}
+		name := lowerCamel(m.Name)
+		label := object.Name + "." + name
+		if taken[name] {
+			return fmt.Errorf("%s is both a field and the method %s of %s; rename one or leave the field out with graphql:\"-\"", label, m.Name, typeName(t))
+		}
+		taken[name] = true
+		var args []argument
+		if mt.NumIn() == 3 {
+			if mt.In(2).Kind() != reflect.Struct {
+				return fmt.Errorf("%s: the method's arguments must be a struct, not %s", label, mt.In(2))
+			}
+			var err error
+			if args, err = argumentsFor(mt.In(2)); err != nil {
+				return fmt.Errorf("%s: %w", label, err)
+			}
+		}
+		out := mt.Out(0)
+		typ, err := b.build(out, false)
+		if err != nil {
+			return fmt.Errorf("%s: %w", label, err)
+		}
+		if out.Kind() != reflect.Pointer && out.Kind() != reflect.Slice {
+			typ = &graphql.NonNull{Of: typ}
+		}
+		def := &graphql.FieldDef{Name: name, Type: typ}
+		for _, arg := range args {
+			copy := *arg.def
+			def.Args = append(def.Args, &copy)
+		}
+		read, index, withArgs, argsType := resultReader(out), m.Index, mt.NumIn() == 3, mt.In(mt.NumIn()-1)
+		def.Resolve = func(ctx context.Context, params graphql.ResolveParams) (any, error) {
+			recv := reflect.New(t)
+			recv.Elem().Set(reflect.ValueOf(params.Source))
+			in := []reflect.Value{reflect.ValueOf(&ctx).Elem()}
+			if withArgs {
+				values := reflect.New(argsType).Elem()
+				if err := setArguments(args, values, params.Args); err != nil {
+					return nil, err
+				}
+				in = append(in, values)
+			}
+			res := recv.Method(index).Call(in)
+			if err, _ := res[1].Interface().(error); err != nil {
+				return nil, err
+			}
+			return read(res[0]), nil
+		}
+		object.Fields = append(object.Fields, def)
+	}
+	return nil
 }
 
 // typeName is a Go type's GraphQL name: its name, and for an

@@ -89,6 +89,20 @@ func NewLoader[K comparable, V any](name string, fetch func(ctx context.Context,
 	return l
 }
 
+// Scoped is the request's loader for key, made by make the first time the
+// request asks for it: one per request, so what it loads is kept only for
+// the request. key is any comparable value naming the loader, such as a
+// pointer to its declaration. Outside a GraphQL request it is a new loader
+// each time, which loads at once.
+func Scoped[K comparable, V any](ctx context.Context, key any, make func() *LoaderOf[K, V]) *LoaderOf[K, V] {
+	st := stateOf(ctx)
+	if st == nil {
+		return make()
+	}
+	l, _ := st.loader(loaderKey{t: reflect.TypeFor[*LoaderOf[K, V]](), id: key}, func() (any, error) { return make(), nil })
+	return l.(*LoaderOf[K, V])
+}
+
 // Load is key's value: loaded with the other keys the request's fields ask
 // for meanwhile, or kept from an earlier load.
 func (l *LoaderOf[K, V]) Load(ctx context.Context, key K) (V, error) {
@@ -271,7 +285,7 @@ func Related[P any](ctx context.Context, parent *P, field string, load func(ctx 
 	if st == nil {
 		return load(ctx, []*P{parent}, field)
 	}
-	key := loaderKey{reflect.TypeFor[P](), field}
+	key := loaderKey{t: reflect.TypeFor[P](), name: field}
 	l, _ := st.loader(key, func() (any, error) {
 		name := fmt.Sprintf("%s.%s", reflect.TypeFor[P]().Name(), field)
 		return NewLoader(name, func(ctx context.Context, parents []*P) (map[*P]struct{}, error) {

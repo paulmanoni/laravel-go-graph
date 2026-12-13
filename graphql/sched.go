@@ -122,6 +122,7 @@ type state struct {
 type loaderKey struct {
 	t    reflect.Type
 	name string
+	id   any // Scoped's key
 }
 
 type stateKey struct{}
