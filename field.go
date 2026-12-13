@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/paulmanoni/laravel-go-graph/graphql"
@@ -20,6 +21,7 @@ type Guard = func(ctx context.Context) error
 type Field struct {
 	name      string
 	mutation  bool
+	parent    reflect.Type // Extend's type; nil for a root field
 	build     func() (*graphql.FieldDef, error)
 	flag      *feature.Flag[feature.Global, bool]
 	auth      bool
@@ -45,6 +47,47 @@ func Query[Args, Result any](name string, resolve func(context.Context, Args) (R
 // Mutation is a field of the Mutation type; see Query.
 func Mutation[Args, Result any](name string, resolve func(context.Context, Args) (Result, error)) Field {
 	return typed(name, true, resolve)
+}
+
+// Extend adds the field name to the GraphQL type of Parent, a struct some
+// field of the schema returns, resolved from the parent's value. It is
+// for a type that cannot have a resolver method: a model, or a type of
+// another package. The access checks chain as on a root field:
+//
+//	graph.Extend("academicLevel", func(ctx context.Context, e models.Education) (*settings.AcademicLevel, error) {
+//		return AcademicLevelByID.Load(ctx, e.AcademicLevelID)
+//	}).Auth()
+//
+// Resolve through a Loader so a list of parents makes one query, not one
+// per item.
+func Extend[Parent, Result any](name string, resolve func(context.Context, Parent) (Result, error)) Field {
+	var call func(context.Context, Parent, struct{}) (Result, error)
+	if resolve != nil {
+		call = func(ctx context.Context, p Parent, _ struct{}) (Result, error) { return resolve(ctx, p) }
+	}
+	return ExtendArgs(name, call)
+}
+
+// ExtendArgs is Extend for a field with arguments: Args, a struct, gives
+// them as in Query.
+func ExtendArgs[Parent, Args, Result any](name string, resolve func(context.Context, Parent, Args) (Result, error)) Field {
+	parent := reflect.TypeFor[Parent]()
+	return Field{name: name, parent: parent, build: func() (*graphql.FieldDef, error) {
+		if parent.Kind() != reflect.Struct {
+			return nil, fmt.Errorf("the parent must be a struct type, not %s", parent)
+		}
+		if resolve == nil {
+			return nil, fmt.Errorf("the resolver is nil")
+		}
+		return typedFieldOn(name, func(ctx context.Context, source any, args Args) (Result, error) {
+			p, ok := source.(Parent)
+			if !ok {
+				var zero Result
+				return zero, fmt.Errorf("graph: %s resolved on a %T, not a %s", name, source, parent)
+			}
+			return resolve(ctx, p, args)
+		}, isModel[Result]())
+	}}
 }
 
 // QueryDef adds a field written by hand to the Query type, with the same

@@ -53,6 +53,34 @@ graph.Query("members", func(ctx context.Context, args ListArgs[Member]) (Page[Me
 // members(limit: Int!, offset: Int, filter: MemberFilterInput): MemberPage
 ```
 
+## Nested fields and loaders
+
+A method on a result struct is a field. Read through a `graph.Loader`:
+every key a level of the query asks for goes to one call, so a list of
+50 courses makes one query for their teachers, not 50.
+
+```go
+var TeacherByID = graph.NewLoader("TeacherByID", func(ctx context.Context, ids []int64) (map[int64]*Teacher, error) {
+	teachers, err := … // WHERE id IN (ids)
+	return graph.ByKey(teachers, func(t *Teacher) int64 { return t.ID }), err
+})
+
+func (c CourseResult) Teacher(ctx context.Context) (*Teacher, error) { // Course.teacher
+	return TeacherByID.Load(ctx, c.TeacherID)
+}
+```
+
+Each request gets its own copy of a loader, so nothing loaded is shared
+between requests. A key the map leaves out is null. For a model, or a type
+of another package, add the field with `graph.Extend`, which takes the
+access checks:
+
+```go
+graph.Extend("teacher", func(ctx context.Context, e models.Enrollment) (*Teacher, error) {
+	return TeacherByID.Load(ctx, e.TeacherID)
+}).Auth()
+```
+
 ## Access
 
 ```go
@@ -108,3 +136,11 @@ and `Limits`. `graph.Build(cfg, fields...)` gives the `*graphql.Server`
 without an app, for tests. `Field.Def()` gives a field as a `*graphql.FieldDef`, for a schema built by
 hand; `graph.QueryDef(def)` adds a hand-written
 `*graphql.FieldDef` with the same checks.
+
+A method is a field when it is shaped like a resolver: `(ctx) (R, error)`
+or `(ctx, Args) (R, error)`, on `T` or `*T`; others are ignored, as are a
+model's. `graph.ExtendArgs` is `Extend` with arguments. `LoadMany` loads
+several keys; `graph.GroupBy` builds a has-many loader's map;
+`graph.NewLoader(name, fetch, graphql.Loader{Chunk: n})` caps the keys of
+one call (1000). Outside a GraphQL request `Load` calls the function at
+once.
